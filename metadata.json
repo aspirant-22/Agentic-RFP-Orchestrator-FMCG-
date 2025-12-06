@@ -1,0 +1,5 @@
+{
+  "name": "Industrial RFP Agentic Orchestrator",
+  "description": "A multi-agent AI system automating the B2B RFP response process for industrial manufacturing, featuring Sales, Technical, and Pricing agents.",
+  "requestFramePermissions": []
+}
