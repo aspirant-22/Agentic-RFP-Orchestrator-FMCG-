@@ -4,6 +4,7 @@ export enum AgentRole {
   SALES = 'Sales Agent',
   TECHNICAL = 'Technical Agent',
   PRICING = 'Pricing Agent',
+  STRATEGIC = 'Strategic Analyst'
 }
 
 export interface LogMessage {
@@ -71,6 +72,7 @@ export interface PricingItem {
     cost: number;
   }>;
   totalLineItemCost: number;
+  isNRE?: boolean; // New SKU development cost
 }
 
 export interface FinalProposal {
@@ -81,11 +83,44 @@ export interface FinalProposal {
   summary: string;
 }
 
+export interface StrategicInsights {
+  goNoGoScore: {
+    totalScore: number; // 0-100
+    technicalFit: number;
+    financialViability: number;
+    clientHistory: number;
+    recommendation: 'GO' | 'NO-GO' | 'REVIEW';
+  };
+  profitability: {
+    estimatedMarginPercent: number;
+    totalBidCost: number;
+    breakdown: {
+      material: number;
+      services: number;
+      newSkuRisk: number;
+    };
+  };
+  competitorAnalysis: {
+    ourBid: number;
+    predictedCompetitorRangeLow: number;
+    predictedCompetitorRangeHigh: number;
+    marketPosition: 'Aggressive' | 'Competitive' | 'Premium';
+  };
+  gapAnalysis: Array<{
+    missingSpec: string;
+    quantityLost: number;
+    impact: 'High' | 'Medium' | 'Low';
+    estimatedDevCost: number;
+    dateAdded: string;
+  }>;
+}
+
 export enum ProcessStage {
   IDLE = 0,
   SALES_SCANNING = 1,
   MAIN_ANALYZING = 2,
   TECHNICAL_MATCHING = 3,
   PRICING_CALCULATING = 4,
-  COMPLETE = 5,
+  STRATEGIC_ANALYSIS = 5,
+  COMPLETE = 6,
 }

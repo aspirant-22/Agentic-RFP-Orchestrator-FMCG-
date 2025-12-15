@@ -1,6 +1,6 @@
 
 import { GoogleGenAI, Schema, Type } from "@google/genai";
-import { RFP, ProductMatch, CatalogProduct, PricingItem } from "../types";
+import { RFP, ProductMatch, CatalogProduct, PricingItem, StrategicInsights } from "../types";
 import { MOCK_CATALOG, SERVICE_PRICING } from "../constants";
 
 // Initialize Gemini
@@ -265,7 +265,8 @@ export const pricingAgentCalculate = async (rfp: RFP, matches: ProductMatch[]): 
     2. Multiply by quantity for Material Cost.
     3. Identify required tests from RFP Testing Requirements. Map them to the Service Pricing Table.
     4. Calculate Testing Cost Breakdown (list each test and its cost).
-    5. Sum material and testing costs for Total Line Item Cost.
+    5. CRITICAL: If the Technical Match Score is below 70%, add a "New SKU Development / NRE Charge" of ₹5,00,000 to the totalLineItemCost. Mark this item as 'isNRE: true'.
+    6. Sum material, testing, and NRE costs for Total Line Item Cost.
     
     Return JSON array of PricingItem.
   `;
@@ -291,7 +292,8 @@ export const pricingAgentCalculate = async (rfp: RFP, matches: ProductMatch[]): 
             }
           }
         },
-        totalLineItemCost: { type: Type.NUMBER }
+        totalLineItemCost: { type: Type.NUMBER },
+        isNRE: { type: Type.BOOLEAN, description: "True if New SKU Development cost was added" }
       }
     }
   };
@@ -309,5 +311,115 @@ export const pricingAgentCalculate = async (rfp: RFP, matches: ProductMatch[]): 
   } catch (e) {
     console.error("Pricing Agent Error", e);
     return [];
+  }
+};
+
+/**
+ * STRATEGIC ANALYST: Generates Scorecard, Profitability, and Competitor Analysis.
+ */
+export const generateStrategicInsights = async (rfp: RFP, matches: ProductMatch[], pricing: PricingItem[]): Promise<StrategicInsights> => {
+  const prompt = `
+    You are a Strategic Analyst Agent.
+    Analyze the following data to provide executive insights.
+
+    RFP: ${JSON.stringify(rfp)}
+    Technical Matches: ${JSON.stringify(matches)}
+    Pricing Data: ${JSON.stringify(pricing)}
+
+    Tasks:
+    1. **Go/No-Go Scorecard**: Calculate a score (0-100) based on:
+       - Technical Fit (40% weight): Average matchScore of all items.
+       - Financial Viability (40% weight): Are margins healthy? (Assume Base Cost is 80% of Unit Price).
+       - Client History (20% weight): Simulate a score (70-90) for this client.
+    
+    2. **Profitability & Deviation**:
+       - Calculate Estimated Margin % = (Total Bid - Total Costs) / Total Bid. (Simulate Total Costs as Material + Testing + 10% Overhead).
+       - Breakdown the total bid into Material %, Services %, and Risk/NRE %.
+    
+    3. **Competitor Analysis (Simulated)**:
+       - Based on the Grand Total of our bid, predict a "Winning Range" for competitors.
+       - Usually competitors are +/- 5% of our price if we are competitive.
+       - Determine our Market Position (Aggressive, Competitive, Premium).
+
+    4. **Knowledge Hub / Gap Analysis**:
+       - Identify items where matchScore < 70 (or flagged with NRE cost).
+       - Create a list of "Missing Specs" or "New SKUs Needed".
+       - Estimate Dev Cost (use the NRE charge if present, else 500000).
+
+    Return JSON matching the StrategicInsights schema.
+  `;
+
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      goNoGoScore: {
+        type: Type.OBJECT,
+        properties: {
+          totalScore: { type: Type.NUMBER },
+          technicalFit: { type: Type.NUMBER },
+          financialViability: { type: Type.NUMBER },
+          clientHistory: { type: Type.NUMBER },
+          recommendation: { type: Type.STRING, enum: ['GO', 'NO-GO', 'REVIEW'] }
+        }
+      },
+      profitability: {
+        type: Type.OBJECT,
+        properties: {
+          estimatedMarginPercent: { type: Type.NUMBER },
+          totalBidCost: { type: Type.NUMBER },
+          breakdown: {
+            type: Type.OBJECT,
+            properties: {
+              material: { type: Type.NUMBER },
+              services: { type: Type.NUMBER },
+              newSkuRisk: { type: Type.NUMBER }
+            }
+          }
+        }
+      },
+      competitorAnalysis: {
+        type: Type.OBJECT,
+        properties: {
+          ourBid: { type: Type.NUMBER },
+          predictedCompetitorRangeLow: { type: Type.NUMBER },
+          predictedCompetitorRangeHigh: { type: Type.NUMBER },
+          marketPosition: { type: Type.STRING, enum: ['Aggressive', 'Competitive', 'Premium'] }
+        }
+      },
+      gapAnalysis: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            missingSpec: { type: Type.STRING },
+            quantityLost: { type: Type.NUMBER },
+            impact: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
+            estimatedDevCost: { type: Type.NUMBER },
+            dateAdded: { type: Type.STRING }
+          }
+        }
+      }
+    }
+  };
+
+  try {
+    const response = await ai.models.generateContent({
+      model: modelName,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: schema
+      }
+    });
+    return JSON.parse(response.text || '{}');
+  } catch (e) {
+    console.error("Strategic Analysis Error", e);
+    // Return dummy default if fail
+    return {
+        goNoGoScore: { totalScore: 0, technicalFit: 0, financialViability: 0, clientHistory: 0, recommendation: 'REVIEW' },
+        profitability: { estimatedMarginPercent: 0, totalBidCost: 0, breakdown: { material: 0, services: 0, newSkuRisk: 0 } },
+        competitorAnalysis: { ourBid: 0, predictedCompetitorRangeLow: 0, predictedCompetitorRangeHigh: 0, marketPosition: 'Competitive' },
+        gapAnalysis: []
+    };
   }
 };

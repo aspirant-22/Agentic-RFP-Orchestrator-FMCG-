@@ -10,6 +10,13 @@
         background-color: #f8fafc;
         font-family: 'Inter', sans-serif;
       }
+      @keyframes pulse-red {
+        0%, 100% { background-color: #fee2e2; border-color: #ef4444; }
+        50% { background-color: #fef2f2; border-color: #fca5a5; }
+      }
+      .animate-pulse-red {
+        animation: pulse-red 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
     </style>
   <script type="importmap">
 {
@@ -20,7 +27,9 @@
     "d3": "https://aistudiocdn.com/d3@^7.9.0",
     "react/": "https://aistudiocdn.com/react@^19.2.1/",
     "react": "https://aistudiocdn.com/react@^19.2.1",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.1/"
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.1/",
+    "jspdf": "https://esm.sh/jspdf@2.5.1",
+    "jspdf-autotable": "https://esm.sh/jspdf-autotable@3.8.2"
   }
 }
 </script>

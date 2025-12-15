@@ -1,19 +1,23 @@
 
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { 
   ProcessStage, 
   AgentRole, 
   LogMessage, 
   RFP, 
   ProductMatch, 
-  PricingItem 
+  PricingItem,
+  StrategicInsights
 } from './types';
 import * as AgentService from './services/geminiService';
 import AgentVis from './components/AgentVis';
 import LogStream from './components/LogStream';
 import TechnicalResults from './components/TechnicalResults';
 import PricingResults from './components/PricingResults';
-import { Play, RotateCcw, CheckCircle2, Factory, ExternalLink, Globe, Download, Calendar } from 'lucide-react';
+import StrategicAnalysis from './components/StrategicAnalysis';
+import { Play, RotateCcw, CheckCircle2, Factory, ExternalLink, Globe, Download, Calendar, AlertTriangle } from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 export default function App() {
   const [stage, setStage] = useState<ProcessStage>(ProcessStage.IDLE);
@@ -22,6 +26,7 @@ export default function App() {
   const [selectedRfp, setSelectedRfp] = useState<RFP | null>(null);
   const [techMatches, setTechMatches] = useState<ProductMatch[]>([]);
   const [pricing, setPricing] = useState<PricingItem[]>([]);
+  const [strategicInsights, setStrategicInsights] = useState<StrategicInsights | null>(null);
 
   // Helper to assign images based on project keywords
   const getProjectImage = (rfp: RFP) => {
@@ -52,12 +57,12 @@ export default function App() {
     setSelectedRfp(null);
     setTechMatches([]);
     setPricing([]);
+    setStrategicInsights(null);
 
     // 1. Sales Agent
     addLog(AgentRole.MAIN, "Initiating B2B RFP Automation Protocol...", "action");
     addLog(AgentRole.SALES, "Scanning verified tender portals (PGCIL, NTPC, GeM) for new opportunities...", "info");
     
-    // Simulate slight delay for realism
     await new Promise(r => setTimeout(r, 1500));
     
     const scannedRFPs = await AgentService.salesAgentScan();
@@ -66,7 +71,12 @@ export default function App() {
 
     if (scannedRFPs.length > 0) {
       // Auto-select the first one for the demo
-      const targetRFP = scannedRFPs[0];
+      // FORCE A NEAR DEADLINE DATE for demonstration of Alert Feature
+      const targetRFP = {
+        ...scannedRFPs[0],
+        dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0] // Tomorrow
+      };
+
       setSelectedRfp(targetRFP);
       addLog(AgentRole.SALES, `Selecting High-Priority RFP: ${targetRFP.projectName} (${targetRFP.clientName})`, "action");
       
@@ -95,6 +105,15 @@ export default function App() {
       setPricing(costs);
       addLog(AgentRole.PRICING, "Total bid estimation complete.", "success");
 
+      // Move to Strategic Analysis (New Step)
+      setStage(ProcessStage.STRATEGIC_ANALYSIS);
+      addLog(AgentRole.STRATEGIC, "Aggregating data for Executive Go/No-Go decision...", "info");
+      await new Promise(r => setTimeout(r, 800));
+
+      const insights = await AgentService.generateStrategicInsights(targetRFP, matches, costs);
+      setStrategicInsights(insights);
+      addLog(AgentRole.STRATEGIC, `Scorecard Generated. Score: ${insights.goNoGoScore.totalScore}/100. Rec: ${insights.goNoGoScore.recommendation}`, "success");
+
       // Complete
       setStage(ProcessStage.COMPLETE);
       addLog(AgentRole.MAIN, "Final Proposal consolidated. Ready for Human Review.", "success");
@@ -104,17 +123,103 @@ export default function App() {
     }
   };
 
-  const handleDownload = () => {
-    // In a real app, this would generate a PDF blob
-    const proposalName = selectedRfp ? `Proposal_${selectedRfp.id}.pdf` : 'Proposal.pdf';
-    alert(`Downloading ${proposalName}...\n\n(This is a simulation. A real PDF would be generated here containing the Technical and Commercial tables.)`);
+  const handleDownloadPDF = () => {
+    if (!selectedRfp || !strategicInsights) return;
+
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    // Header
+    doc.setFillColor(30, 41, 59); // Slate 900
+    doc.rect(0, 0, pageWidth, 40, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(22);
+    doc.text("Executive Bid Proposal", 14, 25);
+    doc.setFontSize(10);
+    doc.text(`Ref: ${selectedRfp.id}`, pageWidth - 14, 25, { align: 'right' });
+
+    // Project Info
+    doc.setTextColor(33, 33, 33);
+    doc.setFontSize(14);
+    doc.text(selectedRfp.projectName, 14, 55);
+    doc.setFontSize(10);
+    doc.setTextColor(100, 100, 100);
+    doc.text(`Client: ${selectedRfp.clientName} | Due Date: ${selectedRfp.dueDate}`, 14, 62);
+
+    // Executive Summary
+    doc.setFontSize(12);
+    doc.setTextColor(33, 33, 33);
+    doc.text("Executive Summary & Strategic Analysis", 14, 75);
+    
+    // Scorecard Table
+    autoTable(doc, {
+        startY: 80,
+        head: [['Metric', 'Value', 'Assessment']],
+        body: [
+            ['Bid Score', `${strategicInsights.goNoGoScore.totalScore}/100`, strategicInsights.goNoGoScore.recommendation],
+            ['Proj. Margin', `${(strategicInsights.profitability.estimatedMarginPercent * 100).toFixed(1)}%`, strategicInsights.profitability.estimatedMarginPercent > 0.15 ? 'Healthy' : 'Low'],
+            ['Market Position', strategicInsights.competitorAnalysis.marketPosition, 'Simulated'],
+            ['New SKU Risk', `₹${strategicInsights.profitability.breakdown.newSkuRisk.toLocaleString()}`, strategicInsights.profitability.breakdown.newSkuRisk > 0 ? 'Detected' : 'None']
+        ],
+        theme: 'grid',
+        headStyles: { fillColor: [59, 130, 246] }
+    });
+
+    // Pricing Table
+    const pricingY = (doc as any).lastAutoTable.finalY + 15;
+    doc.setFontSize(12);
+    doc.text("Commercial Proposal", 14, pricingY);
+
+    const pricingRows = pricing.map(item => [
+        item.productName,
+        item.quantity,
+        `INR ${item.unitPrice.toLocaleString()}`,
+        `INR ${item.totalLineItemCost.toLocaleString()}`
+    ]);
+    pricingRows.push(['', '', 'Grand Total', `INR ${strategicInsights.competitorAnalysis.ourBid.toLocaleString()}`]);
+
+    autoTable(doc, {
+        startY: pricingY + 5,
+        head: [['Item', 'Qty', 'Unit Price', 'Total']],
+        body: pricingRows,
+        theme: 'striped',
+        headStyles: { fillColor: [22, 163, 74] },
+        columnStyles: {
+            1: { halign: 'right' },
+            2: { halign: 'right' },
+            3: { halign: 'right', fontStyle: 'bold' }
+        }
+    });
+
+    // Technical Table
+    const techY = (doc as any).lastAutoTable.finalY + 15;
+    doc.setFontSize(12);
+    doc.text("Technical Compliance", 14, techY);
+
+    const techRows = techMatches.map(m => [
+        m.rfpItemName,
+        m.recommendedSku,
+        `${m.matchScore}%`
+    ]);
+
+    autoTable(doc, {
+        startY: techY + 5,
+        head: [['RFP Requirement', 'Proposed SKU', 'Match Score']],
+        body: techRows,
+        theme: 'plain',
+        headStyles: { fillColor: [249, 115, 22] } // Orange
+    });
+
+    doc.save(`Proposal_${selectedRfp.id}.pdf`);
   };
+
+  // Deadline Warning Logic
+  const isUrgent = selectedRfp ? new Date(selectedRfp.dueDate).getTime() - Date.now() < 172800000 : false; // 48 hours
 
   return (
     <div className="min-h-screen pb-20 bg-slate-50">
       {/* Header */}
       <header className="relative bg-slate-900 text-white p-6 shadow-md border-b border-slate-700 overflow-hidden">
-        {/* Background Image Overlay */}
         <div 
           className="absolute inset-0 opacity-10 bg-cover bg-center pointer-events-none"
           style={{ backgroundImage: `url('https://images.unsplash.com/photo-1487887235947-a955ef187fcc?q=80&w=2000')` }}
@@ -148,6 +253,20 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8">
+        
+        {/* DEADLINE ALERT BANNER */}
+        {isUrgent && selectedRfp && stage > ProcessStage.IDLE && (
+            <div className="mb-6 rounded-xl bg-red-50 border-2 border-red-500 p-4 flex items-center gap-4 animate-pulse-red shadow-lg">
+                <div className="bg-red-500 p-2 rounded-full text-white">
+                    <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                    <h3 className="text-red-800 font-bold text-lg">URGENT DEADLINE ALERT</h3>
+                    <p className="text-red-700">This RFP is due within 48 hours. Immediate action required by Sales & Technical teams.</p>
+                </div>
+            </div>
+        )}
+
         {/* Top Section: Visualization & Logs */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
             <div className="flex flex-col gap-6">
@@ -178,8 +297,8 @@ export default function App() {
                                  <div>
                                      <p className="text-sm text-slate-500 font-medium">{selectedRfp.clientName}</p>
                                  </div>
-                                 <div className="flex items-center gap-1.5 text-slate-600 bg-slate-100 px-2 py-1 rounded">
-                                     <Calendar className="w-4 h-4 text-slate-500" />
+                                 <div className={`flex items-center gap-1.5 px-2 py-1 rounded border ${isUrgent ? 'bg-red-100 text-red-700 border-red-200' : 'text-slate-600 bg-slate-100 border-slate-200'}`}>
+                                     <Calendar className="w-4 h-4" />
                                      <span className="font-mono text-sm font-bold">{selectedRfp.dueDate}</span>
                                  </div>
                              </div>
@@ -256,9 +375,15 @@ export default function App() {
                  </div>
             )}
 
+            {/* Strategic Analysis Section */}
+            {stage >= ProcessStage.STRATEGIC_ANALYSIS && strategicInsights && (
+                <div className="border-t border-slate-200 pt-8 animate-fade-in">
+                    <StrategicAnalysis insights={strategicInsights} />
+                </div>
+            )}
+
             {stage === ProcessStage.COMPLETE && (
                 <div className="bg-slate-900 rounded-xl p-8 text-center animate-bounce-in relative overflow-hidden">
-                     {/* Decorative bg element */}
                      <div className="absolute top-0 left-0 w-full h-full opacity-10 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]"></div>
                      
                     <div className="relative z-10">
@@ -268,7 +393,7 @@ export default function App() {
                         <h2 className="text-3xl font-bold text-white mb-2">RFP Response Ready</h2>
                         <p className="text-slate-400 mb-8 max-w-lg mx-auto text-lg">The agentic workflow has successfully identified, technically matched, and priced the proposal.</p>
                         <button 
-                          onClick={handleDownload}
+                          onClick={handleDownloadPDF}
                           className="px-8 py-4 bg-white text-slate-900 font-bold rounded-lg hover:bg-slate-100 transition-all shadow-lg hover:shadow-xl hover:-translate-y-1 flex items-center justify-center gap-3 mx-auto"
                         >
                             <Download className="w-5 h-5" />
